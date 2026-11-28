@@ -43,8 +43,6 @@
           - ansible
           - aws/tap/eks-node-viewer
           - awscli
-          - caskhub
-          - cmux
           - curl
           - deno
           - docker
@@ -57,23 +55,22 @@
           - go
           - helm
           - jq
-          - kirocrew
           - kubecolor
           - kubectx
           - kubernetes-cli
           - kustomize
           - mole
+          - muxy
           - ncdu
           - neohtop
           - node
           - obsidian
-          - openlogi
           - opentofu
           - p7zip
           - raycast
           - session-manager-plugin
-          - shottr
           - signal
+          - stablyai/orca/orca
           - sublime-text
           - tree
           - uv
