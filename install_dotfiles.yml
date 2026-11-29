@@ -118,6 +118,54 @@
         - is_work_mac | bool
       failed_when: false
 
+    # --- Claude Code plugins (work machine only for now) ---
+    - name: Manage Claude Code plugins (macOS work machine)
+      when:
+        - ansible_facts['os_family'] == "Darwin"
+        - is_work_mac | bool
+      environment:
+        PATH: "{{ home_dir }}/.toolbox/bin:{{ home_dir }}/.local/bin:/opt/homebrew/bin:{{ ansible_env.PATH }}"
+      vars:
+        claude_marketplaces:
+          - { name: obsidian-skills, source: obsidianmd/obsidian-skills }
+        claude_plugins:
+          - obsidian@obsidian-skills
+      block:
+        - name: Check for claude CLI
+          command: which claude
+          register: claude_cli
+          changed_when: false
+          check_mode: false
+          failed_when: false
+
+        - name: List configured Claude marketplaces
+          command: claude plugin marketplace list --json
+          register: claude_marketplaces_raw
+          changed_when: false
+          check_mode: false
+          when: claude_cli.rc == 0
+
+        - name: Add Claude marketplaces
+          command: claude plugin marketplace add {{ item.source }}
+          loop: "{{ claude_marketplaces }}"
+          when:
+            - claude_cli.rc == 0
+            - item.name not in (claude_marketplaces_raw.stdout | from_json | map(attribute='name') | list)
+
+        - name: List installed Claude plugins
+          command: claude plugin list --json
+          register: claude_plugins_raw
+          changed_when: false
+          check_mode: false
+          when: claude_cli.rc == 0
+
+        - name: Install Claude plugins
+          command: claude plugin install {{ item }}
+          loop: "{{ claude_plugins }}"
+          when:
+            - claude_cli.rc == 0
+            - item not in (claude_plugins_raw.stdout | from_json | map(attribute='id') | list)
+
     - name: Check if oh-my-zsh is installed
       stat:
         path: "{{ home_dir }}/.oh-my-zsh"
