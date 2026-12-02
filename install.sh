@@ -39,7 +39,11 @@ fi
 
 # Run the Ansible playbook
 echo "Installing dotfiles..."
-ansible-playbook -i localhost, -c local --ask-become-pass install_dotfiles.yml
+# Prompt once; brew-askpass.sh feeds this to ansible (become) and to Homebrew (sudo)
+read -rsp "BECOME password: " HOMEBREW_SUDO_PASSWORD
+echo
+export HOMEBREW_SUDO_PASSWORD
+ansible-playbook -i localhost, -c local --become-password-file ./brew-askpass.sh install_dotfiles.yml
 
 echo "Dotfiles installation complete!"
 echo "Please restart your shell or run 'source ~/.zshrc' to apply changes."

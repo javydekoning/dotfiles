@@ -37,6 +37,29 @@
         update_cache: yes
       when: ansible_facts['os_family'] == "Archlinux"
 
+    - name: Add Homebrew taps (macOS)
+      community.general.homebrew_tap:
+        name:
+          - aws/tap
+          - crmne/tap
+          - muxy-app/tap
+          - stablyai/orca
+      when: ansible_facts['os_family'] == "Darwin"
+
+    # Homebrew refuses to load formulae/casks from untrusted third-party taps
+    - name: Trust Homebrew taps (macOS)
+      command: brew trust --tap {{ item }}
+      loop:
+        - aws/tap
+        - crmne/tap
+        - muxy-app/tap
+        - stablyai/orca
+      register: brew_trust
+      changed_when: "'Already trusted' not in brew_trust.stdout"
+      when: ansible_facts['os_family'] == "Darwin"
+
+    # .pkg casks (e.g. session-manager-plugin) need sudo; requires HOMEBREW_SUDO_PASSWORD
+    # to be exported, which install.sh does
     - name: Install required packages (macOS)
       homebrew:
         name:
@@ -60,7 +83,7 @@
           - kubernetes-cli
           - kustomize
           - mole
-          - muxy
+          - muxy-app/tap/muxy
           - ncdu
           - neohtop
           - node
@@ -76,7 +99,7 @@
           - uv
           - yq
           - yt-dlp
-          - zapfast
+          - crmne/tap/zapfast
           - zen
           - zsh
           - zsh-autocomplete
@@ -84,7 +107,8 @@
           - zsh-history-substring-search
         state: present
       when: ansible_facts['os_family'] == "Darwin"
-      failed_when: false
+      environment:
+        SUDO_ASKPASS: "{{ dotfiles_dir }}/brew-askpass.sh"
 
     # Override manually with: ansible-playbook ... -e work_machine=true  (or =false)
     - name: Detect corporate-managed (work) macOS via Jamf MDM
@@ -116,6 +140,8 @@
       when:
         - ansible_facts['os_family'] == "Darwin"
         - is_work_mac | bool
+      environment:
+        SUDO_ASKPASS: "{{ dotfiles_dir }}/brew-askpass.sh"
       failed_when: false
 
     # --- Claude Code plugins (work machine only for now) ---
