@@ -87,8 +87,10 @@
           - ncdu
           - neohtop
           - node
+          - obs
           - obsidian
           - opentofu
+          - orbstack
           - p7zip
           - raycast
           - session-manager-plugin
@@ -97,6 +99,7 @@
           - sublime-text
           - tree
           - uv
+          - vlc
           - yq
           - yt-dlp
           - crmne/tap/zapfast
@@ -128,6 +131,7 @@
           - google-chrome
           - kiro
           - kiro-cli
+          - kirocrew
           - microsoft-auto-update
           - microsoft-excel
           - microsoft-outlook
