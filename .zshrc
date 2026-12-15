@@ -50,10 +50,7 @@ source "$ZSH/oh-my-zsh.sh"
 typeset -U path PATH
 [[ -d "$HOME/.toolbox/bin" ]] && path=("$HOME/.toolbox/bin" $path)
 [[ -d "$HOME/.aim/mcp-servers" ]] && path=("$HOME/.aim/mcp-servers" $path)
+[[ -d "$HOME/.local/bin" ]] && path=("$HOME/.local/bin" $path)
 path=("$HOME/bin" $path)
 
-# Disable Kiro's native cmux integration; kiro-cmux provides its own.
-export KIRO_NO_CMUX=1
-
-# Added by AIM CLI
-export PATH="$HOME/.aim/mcp-servers:$PATH"
+[[ "$TERM_PROGRAM" == "kiro" ]] && . "$(kiro --locate-shell-integration-path zsh)"

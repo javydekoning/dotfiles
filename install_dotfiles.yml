@@ -139,7 +139,6 @@
           - microsoft-teams
           - microsoft-word
           - slack
-          - zoom
         state: present
       when:
         - ansible_facts['os_family'] == "Darwin"
@@ -148,19 +147,40 @@
         SUDO_ASKPASS: "{{ dotfiles_dir }}/brew-askpass.sh"
       failed_when: false
 
-    # --- Claude Code plugins (work machine only for now) ---
-    - name: Manage Claude Code plugins (macOS work machine)
+    # --- Agent plugins: Claude Code plugins and Kiro powers (work machine only for now) ---
+    # Each entry is installed as the Claude Code plugin <name>@<marketplace> and as the Kiro power <name>.
+    #   source:     GitHub owner/repo, or a local directory when `local: true` is set
+    #   power_path: directory of the Kiro power inside the repo (default: the repo root)
+    - name: Manage agent plugins (macOS work machine)
       when:
         - ansible_facts['os_family'] == "Darwin"
         - is_work_mac | bool
       environment:
-        PATH: "{{ home_dir }}/.toolbox/bin:{{ home_dir }}/.local/bin:/opt/homebrew/bin:{{ ansible_env.PATH }}"
+        PATH: "{{ home_dir }}/.toolbox/bin:{{ home_dir }}/.local/bin:/opt/homebrew/bin:{{ ansible_facts['env']['PATH'] }}"
       vars:
-        claude_marketplaces:
-          - { name: obsidian-skills, source: obsidianmd/obsidian-skills }
-        claude_plugins:
-          - obsidian@obsidian-skills
+        agent_plugins:
+          - { name: obsidian, marketplace: obsidian-skills, source: obsidianmd/obsidian-skills, power_path: plugins/obsidian }
+          - { name: humanizer, marketplace: humanizer, source: javydekoning/humanizer }
+          - { name: sa-skills, marketplace: sa-skills, source: "{{ home_dir }}/github/sa-skills", local: true }
       block:
+        - name: Check local agent plugin paths
+          stat:
+            path: "{{ item.source }}"
+            follow: true
+          loop: "{{ agent_plugins | selectattr('local', 'defined') | list }}"
+          loop_control:
+            label: "{{ item.name }}"
+          register: agent_plugin_local_paths
+
+        - name: Fail if a local agent plugin path is missing
+          fail:
+            msg: "Local plugin '{{ item.item.name }}' not found at {{ item.item.source }}"
+          loop: "{{ agent_plugin_local_paths.results }}"
+          loop_control:
+            label: "{{ item.item.name }}"
+          when: not (item.stat.exists and item.stat.isdir)
+
+        # Claude Code plugins
         - name: Check for claude CLI
           command: which claude
           register: claude_cli
@@ -177,10 +197,12 @@
 
         - name: Add Claude marketplaces
           command: claude plugin marketplace add {{ item.source }}
-          loop: "{{ claude_marketplaces }}"
+          loop: "{{ agent_plugins | unique(attribute='marketplace') | list }}"
+          loop_control:
+            label: "{{ item.marketplace }}"
           when:
             - claude_cli.rc == 0
-            - item.name not in (claude_marketplaces_raw.stdout | from_json | map(attribute='name') | list)
+            - item.marketplace not in (claude_marketplaces_raw.stdout | from_json | map(attribute='name') | list)
 
         - name: List installed Claude plugins
           command: claude plugin list --json
@@ -190,11 +212,79 @@
           when: claude_cli.rc == 0
 
         - name: Install Claude plugins
-          command: claude plugin install {{ item }}
-          loop: "{{ claude_plugins }}"
+          command: claude plugin install {{ item.name }}@{{ item.marketplace }}
+          loop: "{{ agent_plugins }}"
+          loop_control:
+            label: "{{ item.name }}@{{ item.marketplace }}"
           when:
             - claude_cli.rc == 0
-            - item not in (claude_plugins_raw.stdout | from_json | map(attribute='id') | list)
+            - (item.name ~ '@' ~ item.marketplace) not in (claude_plugins_raw.stdout | from_json | map(attribute='id') | list)
+
+        # Kiro powers
+        - name: Check for kiro-cli
+          command: which kiro-cli
+          register: kiro_cli
+          changed_when: false
+          check_mode: false
+          failed_when: false
+
+        - name: Read installed Kiro powers
+          slurp:
+            src: "{{ home_dir }}/.kiro/powers/installed.json"
+          register: kiro_powers_raw
+          failed_when: false
+          when: kiro_cli.rc == 0
+
+        - name: Find Kiro powers to install
+          set_fact:
+            kiro_powers_missing: "{{ agent_plugins | rejectattr('name', 'in', kiro_powers_installed) | list }}"
+          vars:
+            kiro_powers_installed: >-
+              {{ ((kiro_powers_raw.content | b64decode | from_json).installedPowers
+                  if kiro_powers_raw.content is defined else [])
+                 | map(attribute='name') | list }}
+          when: kiro_cli.rc == 0
+
+        - name: Install Kiro powers
+          when:
+            - kiro_cli.rc == 0
+            - kiro_powers_missing | length > 0
+          block:
+            # kiro-cli only installs from a local path, so remote repos are cloned to a temp directory first.
+            - name: Create temp directory for Kiro power repos
+              tempfile:
+                state: directory
+                prefix: kiro-powers-
+              register: kiro_tmp
+              check_mode: false
+
+            - name: Clone Kiro power repos
+              git:
+                repo: "https://github.com/{{ item.source }}.git"
+                dest: "{{ kiro_tmp.path }}/{{ item.name }}"
+                depth: 1
+              loop: "{{ kiro_powers_missing | rejectattr('local', 'defined') | list }}"
+              loop_control:
+                label: "{{ item.name }}"
+              check_mode: false
+
+            - name: Install Kiro powers from their local paths
+              command:
+                argv:
+                  - kiro-cli
+                  - powers
+                  - install
+                  - "{{ (item.source if item.local is defined else kiro_tmp.path ~ '/' ~ item.name) ~ '/' ~ (item.power_path | default('.')) }}"
+              loop: "{{ kiro_powers_missing }}"
+              loop_control:
+                label: "{{ item.name }}"
+          always:
+            - name: Remove temp directory for Kiro power repos
+              file:
+                path: "{{ kiro_tmp.path }}"
+                state: absent
+              when: kiro_tmp.path is defined
+              check_mode: false
 
     - name: Check if oh-my-zsh is installed
       stat:
@@ -256,7 +346,6 @@
         - { src: ".zshrc", dest: ".zshrc" }
         - { src: ".fzf.zsh", dest: ".fzf.zsh" }
         - { src: ".vimrc", dest: ".vimrc" }
-        - { src: ".tmux.conf", dest: ".tmux.conf" }
         - { src: ".p10k.zsh", dest: ".p10k.zsh" }
 
     - name: Create custom oh-my-zsh directory
