@@ -150,8 +150,7 @@
     # --- Agent skills for Claude Code and Kiro CLI (work machine only for now) ---
     # Installed with the `skills` CLI into ~/.agents/skills, which Kiro CLI reads and Claude Code gets
     # via symlinks. The Kiro IDE does not see these. The `update` shell function keeps them current.
-    #   source: owner/repo as recorded by the skills CLI (used to detect an existing install)
-    #   url:    what to install, when it differs from source
+    #   agent_skills: GitHub owner/repo, which is also how the skills CLI records an existing install
     - name: Manage agent skills (macOS work machine)
       when:
         - ansible_facts['os_family'] == "Darwin"
@@ -161,9 +160,8 @@
         DISABLE_TELEMETRY: "1"
       vars:
         agent_skills:
-          - { source: obsidianmd/obsidian-skills }
-          # Subfolder only: the repo root has a plugin manifest that makes Claude Code list the skill twice
-          - { source: blader/humanizer, url: "https://github.com/blader/humanizer/tree/main/skills/humanizer" }
+          - obsidianmd/obsidian-skills
+          - blader/humanizer
       block:
         - name: List installed agent skills
           command: npx --yes skills@1 list --global --json
@@ -178,7 +176,7 @@
               - --yes
               - skills@1
               - add
-              - "{{ item.url | default(item.source) }}"
+              - "{{ item }}"
               - --global
               - --agent
               - claude-code
@@ -187,9 +185,7 @@
               - "*"
               - --yes
           loop: "{{ agent_skills }}"
-          loop_control:
-            label: "{{ item.source }}"
-          when: item.source not in (agent_skills_raw.stdout | from_json | map(attribute='source', default='') | list)
+          when: item not in (agent_skills_raw.stdout | from_json | map(attribute='source', default='') | list)
 
     - name: Check if oh-my-zsh is installed
       stat:
