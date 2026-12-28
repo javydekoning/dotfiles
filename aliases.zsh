@@ -63,6 +63,9 @@ case "$(uname -s)" in
       if command -v aim &>/dev/null; then
         aim mcp update
       fi
+      if command -v npx &>/dev/null; then
+        DISABLE_TELEMETRY=1 npx --yes skills@1 update -g
+      fi
     }
     alias cleanup='brew cleanup'
     alias egrep='grep -E --color=auto'
