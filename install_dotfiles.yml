@@ -207,7 +207,25 @@
               loop: "{{ agent_plugins }}"
               loop_control:
                 label: "{{ item.marketplace }}"
+              register: claude_refresh
               changed_when: false
+              failed_when: false
+
+            # Claude Code fails to refresh a SHA-256 repository (agent-skills) once it has new commits, so
+            # add it again. This uninstalls its plugins, which the install task below puts back. ls-remote
+            # runs first so an unreachable repository is never removed.
+            - name: Re-add Claude marketplaces that failed to refresh
+              command:
+                argv:
+                  - sh
+                  - -c
+                  - git ls-remote --exit-code "https://github.com/$2.git" HEAD >/dev/null && claude plugin marketplace remove "$1" && claude plugin marketplace add "$2"
+                  - sh
+                  - "{{ item.item.marketplace }}"
+                  - "{{ item.item.source }}"
+              loop: "{{ claude_refresh.results | selectattr('rc', 'defined') | selectattr('rc', 'ne', 0) | list }}"
+              loop_control:
+                label: "{{ item.item.marketplace }}"
 
             - name: List installed Claude plugins
               command: claude plugin list --json
