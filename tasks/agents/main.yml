@@ -1,0 +1,28 @@
+---
+# Agent plugins and skills for Claude Code and Kiro (work machine only for now).
+# agent_plugins: repos with skills and possibly MCP servers, installed as the Claude Code plugin
+#                <name>@<marketplace> and the Kiro power <name>, and refreshed on every run.
+#                Order matters: agent-skills depends on obsidian.
+#     source:     GitHub owner/repo
+#     power_path: directory of the Kiro power inside the repo (default: the repo root)
+# Humanizer is a single skill without MCP servers, so it uses the `skills` CLI.
+- name: Manage agent plugins and skills (macOS work machine)
+  when:
+    - ansible_facts['os_family'] == "Darwin"
+    - is_work_mac | bool
+  environment:
+    PATH: "{{ home_dir }}/.toolbox/bin:{{ home_dir }}/.local/bin:/opt/homebrew/bin:{{ ansible_facts['env']['PATH'] }}"
+    DISABLE_TELEMETRY: "1"
+  vars:
+    agent_plugins:
+      - { name: obsidian, marketplace: obsidian-skills, source: obsidianmd/obsidian-skills, power_path: plugins/obsidian }
+      - { name: agent-skills, marketplace: javydekoning, source: javydekoning/agent-skills }
+  block:
+    - name: Install Humanizer
+      command:
+        argv: [npx, --yes, skills@1, add, blader/humanizer/skills/humanizer, --global, --agent, claude-code, kiro-cli, --yes]
+        creates: "{{ home_dir }}/.agents/skills/humanizer/SKILL.md"
+
+    - import_tasks: claude.yml
+
+    - import_tasks: kiro.yml

@@ -1,0 +1,38 @@
+---
+# Entry point, run by ./install.sh. To run just one part (packages, agents, shell or links):
+#   ansible-playbook -i localhost, -c local playbook.yml --tags agents
+- name: Install dotfiles
+  hosts: localhost
+  connection: local
+  become: false
+  vars:
+    ansible_python_interpreter: "{{ ansible_playbook_python }}"
+    dotfiles_dir: "{{ playbook_dir }}"
+    home_dir: "{{ lookup('env', 'HOME') }}"
+
+  tasks:
+    # Override manually with: -e work_machine=true  (or =false)
+    - name: Detect corporate-managed (work) macOS via Jamf MDM
+      stat:
+        path: /usr/local/bin/jamf
+      register: jamf_binary
+      when: ansible_facts['os_family'] == "Darwin"
+      tags: always
+
+    - name: Determine whether this is a work machine
+      set_fact:
+        is_work_mac: "{{ work_machine | default(jamf_binary.stat.exists | default(false)) | bool }}"
+      when: ansible_facts['os_family'] == "Darwin"
+      tags: always
+
+    - import_tasks: tasks/packages.yml
+      tags: packages
+
+    - import_tasks: tasks/agents/main.yml
+      tags: agents
+
+    - import_tasks: tasks/shell.yml
+      tags: shell
+
+    - import_tasks: tasks/links.yml
+      tags: links

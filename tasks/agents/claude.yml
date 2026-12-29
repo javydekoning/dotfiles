@@ -1,0 +1,52 @@
+---
+# Claude Code plugins, for each entry in agent_plugins
+- name: Check for claude CLI
+  command: which claude
+  register: claude_cli
+  changed_when: false
+  check_mode: false
+  failed_when: false
+
+- name: Set up Claude Code plugins
+  when: claude_cli.rc == 0
+  block:
+    - name: List configured Claude marketplaces
+      command: claude plugin marketplace list --json
+      register: claude_marketplaces_raw
+      changed_when: false
+      check_mode: false
+
+    - name: Add Claude marketplaces
+      command: claude plugin marketplace add {{ item.source }}
+      loop: "{{ agent_plugins }}"
+      loop_control:
+        label: "{{ item.marketplace }}"
+      when: item.marketplace not in (claude_marketplaces_raw.stdout | from_json | map(attribute='name') | list)
+
+    - name: Refresh Claude marketplaces
+      command: claude plugin marketplace update {{ item.marketplace }}
+      loop: "{{ agent_plugins }}"
+      loop_control:
+        label: "{{ item.marketplace }}"
+      changed_when: false
+
+    - name: List installed Claude plugins
+      command: claude plugin list --json
+      register: claude_plugins_raw
+      changed_when: false
+      check_mode: false
+
+    - name: Install Claude plugins
+      command: claude plugin install {{ item.name }}@{{ item.marketplace }}
+      loop: "{{ agent_plugins }}"
+      loop_control:
+        label: "{{ item.name }}@{{ item.marketplace }}"
+      when: (item.name ~ '@' ~ item.marketplace) not in (claude_plugins_raw.stdout | from_json | map(attribute='id') | list)
+
+    - name: Update Claude plugins
+      command: claude plugin update {{ item.name }}@{{ item.marketplace }}
+      loop: "{{ agent_plugins }}"
+      loop_control:
+        label: "{{ item.name }}@{{ item.marketplace }}"
+      register: claude_plugin_update
+      changed_when: "'already at the latest version' not in claude_plugin_update.stdout"

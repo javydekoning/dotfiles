@@ -1,0 +1,31 @@
+---
+# oh-my-zsh, its theme and plugins, and zsh as the default shell
+- name: Install oh-my-zsh
+  shell: sh -c "$(curl -fsSL https://raw.githubusercontent.com/ohmyzsh/ohmyzsh/master/tools/install.sh)" "" --unattended
+  args:
+    creates: "{{ home_dir }}/.oh-my-zsh"
+
+- name: Clone zsh theme and plugins
+  git:
+    repo: "https://github.com/{{ item.repo }}.git"
+    dest: "{{ home_dir }}/.oh-my-zsh/custom/{{ item.dest }}"
+    depth: 1
+    update: no
+  loop:
+    - { repo: romkatv/powerlevel10k, dest: themes/powerlevel10k }
+    - { repo: zsh-users/zsh-autosuggestions, dest: plugins/zsh-autosuggestions }
+    - { repo: z-shell/F-Sy-H, dest: plugins/F-Sy-H }
+  loop_control:
+    label: "{{ item.repo }}"
+
+- name: Find zsh binary path
+  command: which zsh
+  register: zsh_path
+  changed_when: false
+
+- name: Set zsh as default shell
+  become: true
+  user:
+    name: "{{ lookup('env', 'USER') }}"
+    shell: "{{ zsh_path.stdout }}"
+  when: ansible_facts['user_shell'] != zsh_path.stdout

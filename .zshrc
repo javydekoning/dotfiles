@@ -8,7 +8,7 @@ _missing_deps=()
 [[ ! -d "$ZSH_CUSTOM/plugins/F-Sy-H" ]] && _missing_deps+=(F-Sy-H)
 if (( ${#_missing_deps[@]} )); then
   echo "\033[1;31mError: Missing zsh dependencies: ${_missing_deps[*]}\033[0m"
-  echo "\033[1;33mPlease run the Ansible installer: ansible-playbook install_dotfiles.yml\033[0m"
+  echo "\033[1;33mPlease run the Ansible installer: ansible-playbook playbook.yml\033[0m"
   unset _missing_deps
   return 1
 fi
@@ -55,3 +55,6 @@ typeset -U path PATH
 path=("$HOME/bin" $path)
 
 [[ "$TERM_PROGRAM" == "kiro" ]] && . "$(kiro --locate-shell-integration-path zsh)"
+
+# Added by AIM CLI
+export PATH="$HOME/.aim/mcp-servers:$PATH"

@@ -1,0 +1,105 @@
+---
+- name: Install required packages (Debian/Ubuntu and Archlinux)
+  become: true
+  package:
+    name: [git, zsh, curl, vim, fzf]
+    state: present
+    update_cache: yes
+  when: ansible_facts['os_family'] in ["Debian", "Archlinux"]
+
+- name: Set up Homebrew taps (macOS)
+  when: ansible_facts['os_family'] == "Darwin"
+  vars:
+    brew_taps:
+      - aws/tap
+      - crmne/tap
+      - muxy-app/tap
+      - stablyai/orca
+  block:
+    - name: Add Homebrew taps
+      community.general.homebrew_tap:
+        name: "{{ brew_taps }}"
+
+    # Homebrew refuses to load formulae/casks from untrusted third-party taps
+    - name: Trust Homebrew taps
+      command: brew trust --tap {{ item }}
+      loop: "{{ brew_taps }}"
+      register: brew_trust
+      changed_when: "'Already trusted' not in brew_trust.stdout"
+
+# .pkg casks (e.g. session-manager-plugin) need sudo; requires HOMEBREW_SUDO_PASSWORD
+# to be exported, which install.sh does
+- name: Install required packages (macOS)
+  homebrew:
+    name:
+      - ansible
+      - aws/tap/eks-node-viewer
+      - awscli
+      - curl
+      - deno
+      - docker
+      - drawio
+      - ffmpeg
+      - font-hack-nerd-font
+      - fzf
+      - gh
+      - git
+      - go
+      - helm
+      - jq
+      - kubecolor
+      - kubectx
+      - kubernetes-cli
+      - kustomize
+      - mole
+      - muxy-app/tap/muxy
+      - ncdu
+      - neohtop
+      - node
+      - obs
+      - obsidian
+      - opentofu
+      - orbstack
+      - p7zip
+      - raycast
+      - session-manager-plugin
+      - signal
+      - stablyai/orca/orca
+      - sublime-text
+      - tree
+      - uv
+      - vlc
+      - yq
+      - yt-dlp
+      - crmne/tap/zapfast
+      - zen
+      - zsh
+      - zsh-autocomplete
+      - zsh-completions
+      - zsh-history-substring-search
+    state: present
+  when: ansible_facts['os_family'] == "Darwin"
+  environment:
+    SUDO_ASKPASS: "{{ dotfiles_dir }}/brew-askpass.sh"
+
+- name: Install work-only packages (macOS work machine)
+  homebrew:
+    name:
+      - google-chrome
+      - kiro
+      - kiro-cli
+      - kirocrew
+      - microsoft-auto-update
+      - microsoft-excel
+      - microsoft-outlook
+      - microsoft-powerpoint
+      - microsoft-teams
+      - microsoft-word
+      - slack
+    state: present
+  when:
+    - ansible_facts['os_family'] == "Darwin"
+    - is_work_mac | bool
+  environment:
+    SUDO_ASKPASS: "{{ dotfiles_dir }}/brew-askpass.sh"
+  failed_when: false

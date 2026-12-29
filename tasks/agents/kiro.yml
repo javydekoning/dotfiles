@@ -1,0 +1,70 @@
+---
+# Kiro powers, for each entry in agent_plugins.
+# kiro-cli only installs from a local path, so the repos are cloned to a temp directory first.
+- name: Check for kiro-cli
+  command: which kiro-cli
+  register: kiro_cli
+  changed_when: false
+  check_mode: false
+  failed_when: false
+
+- name: Set up Kiro powers
+  when: kiro_cli.rc == 0
+  block:
+    - name: Create temp directory for Kiro power repos
+      tempfile:
+        state: directory
+        prefix: kiro-powers-
+      register: kiro_tmp
+      changed_when: false
+      check_mode: false
+
+    - name: Clone Kiro power repos
+      git:
+        repo: "https://github.com/{{ item.source }}.git"
+        dest: "{{ kiro_tmp.path }}/{{ item.name }}"
+        depth: 1
+      loop: "{{ agent_plugins }}"
+      loop_control:
+        label: "{{ item.name }}"
+      changed_when: false
+      check_mode: false
+
+    # Repos must not contain symlinks: kiro-cli points them back at the deleted temp clone and Kiro
+    # then rejects the power. diff can miss that, so any link in the installed copy means reinstall.
+    - name: Compare Kiro powers with the installed copies
+      command:
+        argv:
+          - sh
+          - -c
+          - diff -rq -x .git "$1" "$2" && ! find "$2" -type l | grep -q .
+          - sh
+          - "{{ kiro_tmp.path }}/{{ item.name }}/{{ item.power_path | default('.') }}"
+          - "{{ home_dir }}/.kiro/powers/installed/{{ item.name }}"
+      loop: "{{ agent_plugins }}"
+      loop_control:
+        label: "{{ item.name }}"
+      register: kiro_power_diffs
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: Install or update Kiro powers
+      command:
+        argv:
+          - kiro-cli
+          - powers
+          - install
+          - "{{ kiro_tmp.path }}/{{ item.item.name }}/{{ item.item.power_path | default('.') }}"
+      loop: "{{ kiro_power_diffs.results }}"
+      loop_control:
+        label: "{{ item.item.name }}"
+      when: item.rc != 0
+  always:
+    - name: Remove temp directory for Kiro power repos
+      file:
+        path: "{{ kiro_tmp.path }}"
+        state: absent
+      when: kiro_tmp.path is defined
+      changed_when: false
+      check_mode: false

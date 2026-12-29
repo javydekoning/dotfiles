@@ -1,0 +1,26 @@
+---
+# Symlinks from the home directory into this repo
+- name: Create directories for symlinked files
+  file:
+    path: "{{ home_dir }}/{{ item }}"
+    state: directory
+    mode: "0755"
+  loop:
+    - .config/ghostty
+    - .oh-my-zsh/custom
+
+- name: Create symlinks for dotfiles
+  file:
+    src: "{{ dotfiles_dir }}/{{ item.src }}"
+    dest: "{{ home_dir }}/{{ item.dest }}"
+    state: link
+    force: yes
+  loop:
+    - { src: .zshrc, dest: .zshrc }
+    - { src: .fzf.zsh, dest: .fzf.zsh }
+    - { src: .vimrc, dest: .vimrc }
+    - { src: .p10k.zsh, dest: .p10k.zsh }
+    - { src: ghostty.config, dest: .config/ghostty/config }
+    - { src: aliases.zsh, dest: .oh-my-zsh/custom/aliases.zsh }
+  loop_control:
+    label: "{{ item.dest }}"
