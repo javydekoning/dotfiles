@@ -150,18 +150,22 @@
     # --- Agent skills for Claude Code and Kiro CLI (work machine only for now) ---
     # Installed with the `skills` CLI into ~/.agents/skills, which Kiro CLI reads and Claude Code gets
     # via symlinks. The Kiro IDE does not see these. The `update` shell function keeps them current.
-    #   agent_skills: GitHub owner/repo, which is also how the skills CLI records an existing install
+    #   agent_skills: GitHub owner/repo, optionally followed by a subfolder
+    # `skills add` installs no MCP servers, so the one agent-skills uses (Things 3) is registered separately.
     - name: Manage agent skills (macOS work machine)
       when:
         - ansible_facts['os_family'] == "Darwin"
         - is_work_mac | bool
       environment:
-        PATH: "/opt/homebrew/bin:{{ ansible_facts['env']['PATH'] }}"
+        PATH: "{{ home_dir }}/.toolbox/bin:{{ home_dir }}/.local/bin:/opt/homebrew/bin:{{ ansible_facts['env']['PATH'] }}"
         DISABLE_TELEMETRY: "1"
       vars:
         agent_skills:
           - obsidianmd/obsidian-skills
-          - blader/humanizer
+          # Subfolder: the repo root has a plugin manifest that makes Claude Code list the skill twice
+          - blader/humanizer/skills/humanizer
+          - javydekoning/agent-skills
+        things_mcp: /Applications/Things3.app/Contents/MacOS/thingscli
       block:
         - name: List installed agent skills
           command: npx --yes skills@1 list --global --json
@@ -185,7 +189,32 @@
               - "*"
               - --yes
           loop: "{{ agent_skills }}"
-          when: item not in (agent_skills_raw.stdout | from_json | map(attribute='source', default='') | list)
+          # The skills CLI records only owner/repo, so drop any subfolder before comparing
+          when: (item.split('/')[:2] | join('/')) not in (agent_skills_raw.stdout | from_json | map(attribute='source', default='') | list)
+
+        - name: Check for Things 3
+          stat:
+            path: "{{ things_mcp }}"
+          register: things_cli
+
+        - name: Register the Things MCP server
+          command:
+            argv: "{{ item.argv }}"
+          loop:
+            - cli: claude
+              argv: [claude, mcp, add, --scope, user, things, --, "{{ things_mcp }}", mcp]
+            - cli: kiro-cli
+              argv: [kiro-cli, mcp, add, --name, things, --scope, global, --command, "{{ things_mcp }}", --args, mcp]
+          loop_control:
+            label: "{{ item.cli }}"
+          register: things_mcp_add
+          changed_when: things_mcp_add.rc == 0
+          failed_when:
+            - things_mcp_add.rc != 0
+            - "'already exists' not in (things_mcp_add.stdout | default('')) ~ (things_mcp_add.stderr | default(''))"
+          # A missing CLI or a logged-out kiro-cli must not stop the rest of the playbook
+          ignore_errors: true
+          when: things_cli.stat.exists
 
     - name: Check if oh-my-zsh is installed
       stat:
