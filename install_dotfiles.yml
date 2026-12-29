@@ -153,9 +153,6 @@
     #                Order matters: agent-skills depends on obsidian.
     #     source:     GitHub owner/repo
     #     power_path: directory of the Kiro power inside the repo (default: the repo root)
-    #     clone_dir:  keep the Kiro power's clone here instead of in a temp directory. Needed when the
-    #                 repo has symlinks, which kiro-cli turns into links back to the source. It is only
-    #                 cloned if missing, so Kiro gets new versions after you `git pull` there.
     # Humanizer is a single skill without MCP servers, so it uses the `skills` CLI.
     - name: Manage agent plugins and skills (macOS work machine)
       when:
@@ -167,7 +164,7 @@
       vars:
         agent_plugins:
           - { name: obsidian, marketplace: obsidian-skills, source: obsidianmd/obsidian-skills, power_path: plugins/obsidian }
-          - { name: agent-skills, marketplace: javydekoning, source: javydekoning/agent-skills, clone_dir: "{{ home_dir }}/github/agent-skills" }
+          - { name: agent-skills, marketplace: javydekoning, source: javydekoning/agent-skills }
       block:
         - name: Check for claude CLI
           command: which claude
@@ -234,7 +231,7 @@
               changed_when: "'already at the latest version' not in claude_plugin_update.stdout"
 
         # --- Kiro powers ---
-        # kiro-cli only installs from a local path, so the repos are cloned first.
+        # kiro-cli only installs from a local path, so the repos are cloned to a temp directory first.
         - name: Set up Kiro powers
           when: kiro_cli.rc == 0
           block:
@@ -249,24 +246,24 @@
             - name: Clone Kiro power repos
               git:
                 repo: "https://github.com/{{ item.source }}.git"
-                dest: "{{ item.clone_dir | default(kiro_tmp.path ~ '/' ~ item.name) }}"
-                depth: "{{ omit if item.clone_dir is defined else 1 }}"
-                update: false # never touch work in progress in a kept clone
+                dest: "{{ kiro_tmp.path }}/{{ item.name }}"
+                depth: 1
               loop: "{{ agent_plugins }}"
               loop_control:
                 label: "{{ item.name }}"
               changed_when: false
               check_mode: false
 
-            # diff alone misses broken symlinks, so check the installed copy for those too
+            # Repos must not contain symlinks: kiro-cli points them back at the deleted temp clone and Kiro
+            # then rejects the power. diff can miss that, so any link in the installed copy means reinstall.
             - name: Compare Kiro powers with the installed copies
               command:
                 argv:
                   - sh
                   - -c
-                  - diff -rq -x .git "$1" "$2" && ! find -L "$2" -type l | grep -q .
+                  - diff -rq -x .git "$1" "$2" && ! find "$2" -type l | grep -q .
                   - sh
-                  - "{{ item.clone_dir | default(kiro_tmp.path ~ '/' ~ item.name) }}/{{ item.power_path | default('.') }}"
+                  - "{{ kiro_tmp.path }}/{{ item.name }}/{{ item.power_path | default('.') }}"
                   - "{{ home_dir }}/.kiro/powers/installed/{{ item.name }}"
               loop: "{{ agent_plugins }}"
               loop_control:
@@ -282,7 +279,7 @@
                   - kiro-cli
                   - powers
                   - install
-                  - "{{ item.item.clone_dir | default(kiro_tmp.path ~ '/' ~ item.item.name) }}/{{ item.item.power_path | default('.') }}"
+                  - "{{ kiro_tmp.path }}/{{ item.item.name }}/{{ item.item.power_path | default('.') }}"
               loop: "{{ kiro_power_diffs.results }}"
               loop_control:
                 label: "{{ item.item.name }}"
