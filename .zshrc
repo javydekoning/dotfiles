@@ -28,6 +28,7 @@ COMPLETION_WAITING_DOTS="true"
 export HOMEBREW_NO_ASK=1
 
 plugins=(
+  aws
   git
   kubectl
   helm
