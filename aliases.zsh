@@ -64,7 +64,7 @@ case "$(uname -s)" in
         aim mcp update
       fi
       if command -v npx &>/dev/null; then
-        DISABLE_TELEMETRY=1 npx --yes skills@1 update -g --discover
+        DISABLE_TELEMETRY=1 npx --yes skills@1 update -g
       fi
     }
     alias cleanup='brew cleanup'

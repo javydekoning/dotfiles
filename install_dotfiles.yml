@@ -147,12 +147,17 @@
         SUDO_ASKPASS: "{{ dotfiles_dir }}/brew-askpass.sh"
       failed_when: false
 
-    # --- Agent skills for Claude Code and Kiro CLI (work machine only for now) ---
-    # Installed with the `skills` CLI into ~/.agents/skills, which Kiro CLI reads and Claude Code gets
-    # via symlinks. The Kiro IDE does not see these. The `update` shell function keeps them current.
-    #   agent_skills: GitHub owner/repo, optionally followed by a subfolder
-    # `skills add` installs no MCP servers, so the one agent-skills uses (Things 3) is registered separately.
-    - name: Manage agent skills (macOS work machine)
+    # --- Agent plugins and skills for Claude Code and Kiro (work machine only for now) ---
+    # agent_plugins: repos with skills and possibly MCP servers, installed as the Claude Code plugin
+    #                <name>@<marketplace> and the Kiro power <name>, and refreshed on every run.
+    #                Order matters: agent-skills depends on obsidian.
+    #     source:     GitHub owner/repo
+    #     power_path: directory of the Kiro power inside the repo (default: the repo root)
+    #     clone_dir:  keep the Kiro power's clone here instead of in a temp directory. Needed when the
+    #                 repo has symlinks, which kiro-cli turns into links back to the source. It is only
+    #                 cloned if missing, so Kiro gets new versions after you `git pull` there.
+    # Humanizer is a single skill without MCP servers, so it uses the `skills` CLI.
+    - name: Manage agent plugins and skills (macOS work machine)
       when:
         - ansible_facts['os_family'] == "Darwin"
         - is_work_mac | bool
@@ -160,61 +165,136 @@
         PATH: "{{ home_dir }}/.toolbox/bin:{{ home_dir }}/.local/bin:/opt/homebrew/bin:{{ ansible_facts['env']['PATH'] }}"
         DISABLE_TELEMETRY: "1"
       vars:
-        agent_skills:
-          - obsidianmd/obsidian-skills
-          # Subfolder: the repo root has a plugin manifest that makes Claude Code list the skill twice
-          - blader/humanizer/skills/humanizer
-          - javydekoning/agent-skills
-        things_mcp: /Applications/Things3.app/Contents/MacOS/thingscli
+        agent_plugins:
+          - { name: obsidian, marketplace: obsidian-skills, source: obsidianmd/obsidian-skills, power_path: plugins/obsidian }
+          - { name: agent-skills, marketplace: javydekoning, source: javydekoning/agent-skills, clone_dir: "{{ home_dir }}/github/agent-skills" }
       block:
-        - name: List installed agent skills
-          command: npx --yes skills@1 list --global --json
-          register: agent_skills_raw
+        - name: Check for claude CLI
+          command: which claude
+          register: claude_cli
           changed_when: false
           check_mode: false
+          failed_when: false
 
-        - name: Install agent skills
+        - name: Check for kiro-cli
+          command: which kiro-cli
+          register: kiro_cli
+          changed_when: false
+          check_mode: false
+          failed_when: false
+
+        - name: Install Humanizer
           command:
-            argv:
-              - npx
-              - --yes
-              - skills@1
-              - add
-              - "{{ item }}"
-              - --global
-              - --agent
-              - claude-code
-              - kiro-cli
-              - --skill
-              - "*"
-              - --yes
-          loop: "{{ agent_skills }}"
-          # The skills CLI records only owner/repo, so drop any subfolder before comparing
-          when: (item.split('/')[:2] | join('/')) not in (agent_skills_raw.stdout | from_json | map(attribute='source', default='') | list)
+            argv: [npx, --yes, skills@1, add, blader/humanizer/skills/humanizer, --global, --agent, claude-code, kiro-cli, --yes]
+            creates: "{{ home_dir }}/.agents/skills/humanizer/SKILL.md"
 
-        - name: Check for Things 3
-          stat:
-            path: "{{ things_mcp }}"
-          register: things_cli
+        # --- Claude Code plugins ---
+        - name: Set up Claude Code plugins
+          when: claude_cli.rc == 0
+          block:
+            - name: List configured Claude marketplaces
+              command: claude plugin marketplace list --json
+              register: claude_marketplaces_raw
+              changed_when: false
+              check_mode: false
 
-        - name: Register the Things MCP server
-          command:
-            argv: "{{ item.argv }}"
-          loop:
-            - cli: claude
-              argv: [claude, mcp, add, --scope, user, things, --, "{{ things_mcp }}", mcp]
-            - cli: kiro-cli
-              argv: [kiro-cli, mcp, add, --name, things, --scope, global, --command, "{{ things_mcp }}", --args, mcp]
-          loop_control:
-            label: "{{ item.cli }}"
-          register: things_mcp_add
-          changed_when: things_mcp_add.rc == 0
-          failed_when:
-            - things_mcp_add.rc != 0
-            - "'already exists' not in (things_mcp_add.stdout | default('')) ~ (things_mcp_add.stderr | default(''))"
-          # A missing CLI or a logged-out kiro-cli must not stop the rest of the playbook
-          ignore_errors: true
-          when: things_cli.stat.exists
+            - name: Add Claude marketplaces
+              command: claude plugin marketplace add {{ item.source }}
+              loop: "{{ agent_plugins }}"
+              loop_control:
+                label: "{{ item.marketplace }}"
+              when: item.marketplace not in (claude_marketplaces_raw.stdout | from_json | map(attribute='name') | list)
+
+            - name: Refresh Claude marketplaces
+              command: claude plugin marketplace update {{ item.marketplace }}
+              loop: "{{ agent_plugins }}"
+              loop_control:
+                label: "{{ item.marketplace }}"
+              changed_when: false
+
+            - name: List installed Claude plugins
+              command: claude plugin list --json
+              register: claude_plugins_raw
+              changed_when: false
+              check_mode: false
+
+            - name: Install Claude plugins
+              command: claude plugin install {{ item.name }}@{{ item.marketplace }}
+              loop: "{{ agent_plugins }}"
+              loop_control:
+                label: "{{ item.name }}@{{ item.marketplace }}"
+              when: (item.name ~ '@' ~ item.marketplace) not in (claude_plugins_raw.stdout | from_json | map(attribute='id') | list)
+
+            - name: Update Claude plugins
+              command: claude plugin update {{ item.name }}@{{ item.marketplace }}
+              loop: "{{ agent_plugins }}"
+              loop_control:
+                label: "{{ item.name }}@{{ item.marketplace }}"
+              register: claude_plugin_update
+              changed_when: "'already at the latest version' not in claude_plugin_update.stdout"
+
+        # --- Kiro powers ---
+        # kiro-cli only installs from a local path, so the repos are cloned first.
+        - name: Set up Kiro powers
+          when: kiro_cli.rc == 0
+          block:
+            - name: Create temp directory for Kiro power repos
+              tempfile:
+                state: directory
+                prefix: kiro-powers-
+              register: kiro_tmp
+              changed_when: false
+              check_mode: false
+
+            - name: Clone Kiro power repos
+              git:
+                repo: "https://github.com/{{ item.source }}.git"
+                dest: "{{ item.clone_dir | default(kiro_tmp.path ~ '/' ~ item.name) }}"
+                depth: "{{ omit if item.clone_dir is defined else 1 }}"
+                update: false # never touch work in progress in a kept clone
+              loop: "{{ agent_plugins }}"
+              loop_control:
+                label: "{{ item.name }}"
+              changed_when: false
+              check_mode: false
+
+            # diff alone misses broken symlinks, so check the installed copy for those too
+            - name: Compare Kiro powers with the installed copies
+              command:
+                argv:
+                  - sh
+                  - -c
+                  - diff -rq -x .git "$1" "$2" && ! find -L "$2" -type l | grep -q .
+                  - sh
+                  - "{{ item.clone_dir | default(kiro_tmp.path ~ '/' ~ item.name) }}/{{ item.power_path | default('.') }}"
+                  - "{{ home_dir }}/.kiro/powers/installed/{{ item.name }}"
+              loop: "{{ agent_plugins }}"
+              loop_control:
+                label: "{{ item.name }}"
+              register: kiro_power_diffs
+              changed_when: false
+              failed_when: false
+              check_mode: false
+
+            - name: Install or update Kiro powers
+              command:
+                argv:
+                  - kiro-cli
+                  - powers
+                  - install
+                  - "{{ item.item.clone_dir | default(kiro_tmp.path ~ '/' ~ item.item.name) }}/{{ item.item.power_path | default('.') }}"
+              loop: "{{ kiro_power_diffs.results }}"
+              loop_control:
+                label: "{{ item.item.name }}"
+              when: item.rc != 0
+          always:
+            - name: Remove temp directory for Kiro power repos
+              file:
+                path: "{{ kiro_tmp.path }}"
+                state: absent
+              when: kiro_tmp.path is defined
+              changed_when: false
+              check_mode: false
 
     - name: Check if oh-my-zsh is installed
       stat:
